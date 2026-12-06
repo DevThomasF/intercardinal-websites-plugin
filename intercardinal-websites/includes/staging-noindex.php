@@ -14,24 +14,69 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+/**
+ * 'staging' from WP_ENVIRONMENT_TYPE, or '' when it doesn't say so.
+ *
+ * Only a declared non-production environment is acted on. The constant lives in wp-config.php or the server
+ * environment, where a database copy can't reach it, but some hosts set it to "production" everywhere; acting
+ * on that would expose a staging site, so production is left to the URL check below. This can only ever add
+ * protection, never remove it.
+ */
+function icw_declared_staging() {
+    $type = '';
+    if (defined('WP_ENVIRONMENT_TYPE') && WP_ENVIRONMENT_TYPE) {
+        $type = (string) WP_ENVIRONMENT_TYPE;
+    } elseif (getenv('WP_ENVIRONMENT_TYPE')) {
+        $type = (string) getenv('WP_ENVIRONMENT_TYPE');
+    }
+    return in_array(strtolower($type), ['staging', 'development', 'local'], true) ? 'staging' : '';
+}
+
 /** 'staging', 'live' or '' for the site this request is running on. */
 function icw_environment() {
     static $env = null;
     if ($env !== null) {
         return $env;
     }
-    $s    = icw_settings();
-    $here = icw_host(get_option('home'));
-    $env  = '';
+    $s   = icw_settings();
+    $env = '';
     if (empty($s['enabled'])) {
         return $env; // switched off: Settings > Reading applies, as on any other site
     }
-    if ($here !== '') {
-        if ($s['staging_url'] !== '' && $here === icw_host($s['staging_url'])) {
+
+    if (icw_declared_staging() === 'staging') {
+        $env = 'staging';
+        return $env;
+    }
+
+    $here = icw_host(get_option('home'));
+    if ($here === '') {
+        return $env;
+    }
+    $here_fp = icw_fingerprint($here);
+
+    // Fingerprints are authoritative: a search-replace rewrites the URL text but can't touch these.
+    if ($s['staging_fp'] !== '' || $s['live_fp'] !== '') {
+        if ($s['staging_fp'] !== '' && hash_equals($s['staging_fp'], $here_fp)) {
             $env = 'staging';
-        } elseif ($s['live_url'] !== '' && $here === icw_host($s['live_url'])) {
+        } elseif ($s['live_fp'] !== '' && hash_equals($s['live_fp'], $here_fp)) {
             $env = 'live';
         }
+        return $env;
+    }
+
+    // Settings saved before fingerprints existed. Two identical hosts is the signature of a push having
+    // rewritten one into the other: never read that as staging, or a live site hides itself from search.
+    $live_host  = icw_host($s['live_url']);
+    $stage_host = icw_host($s['staging_url']);
+    if ($stage_host !== '' && $stage_host === $live_host) {
+        $env = ($here === $live_host) ? 'live' : '';
+        return $env;
+    }
+    if ($stage_host !== '' && $here === $stage_host) {
+        $env = 'staging';
+    } elseif ($live_host !== '' && $here === $live_host) {
+        $env = 'live';
     }
     return $env;
 }

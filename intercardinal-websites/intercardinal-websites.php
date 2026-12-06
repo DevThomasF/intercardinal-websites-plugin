@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Intercardinal Websites
  * Description:       Site tools from Intercardinal Web Design: keeps the staging copy of a site hidden from search engines while the live site stays visible, even after a database push. Updates itself from GitHub releases.
- * Version:           1.0.0
+ * Version:           1.0.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Intercardinal Web Design
@@ -16,7 +16,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('ICW_VERSION', '1.0.0');
+define('ICW_VERSION', '1.0.1');
 define('ICW_FILE', __FILE__);
 define('ICW_DIR', plugin_dir_path(__FILE__));
 define('ICW_URL', plugin_dir_url(__FILE__));
@@ -33,7 +33,23 @@ function icw_settings() {
         'enabled'     => 1, // sites saved before the toggle existed keep the behaviour they had
         'live_url'    => '',
         'staging_url' => '',
+        'live_fp'     => '',
+        'staging_fp'  => '',
     ]);
+}
+
+/**
+ * A fingerprint of a host name.
+ *
+ * A host's "push to live" search-replaces the staging domain for the live one everywhere in the database,
+ * this plugin's own settings included. That left the live site's saved staging URL pointing at the live
+ * domain, so the live site matched "staging" and hid itself from search engines - the exact failure this
+ * plugin exists to prevent. A hash of the host survives that rewrite untouched, so it, not the URL text,
+ * is what the environment is matched on.
+ */
+function icw_fingerprint($host) {
+    $host = (string) $host;
+    return $host === '' ? '' : hash('sha256', 'intercardinal-websites|' . $host);
 }
 
 /** Host name of a URL in lower case, without a leading "www." (empty string if there is none). */

@@ -100,8 +100,60 @@ function icw_sanitize_settings($input) {
             __('The live and staging URLs can’t be the same site. The staging URL was cleared.', 'intercardinal-websites'));
         $out['staging_url'] = '';
     }
+    // Saved beside the URLs, and matched on in place of them: a database push rewrites the text, not the hash.
+    $out['live_fp']    = icw_fingerprint(icw_host($out['live_url']));
+    $out['staging_fp'] = icw_fingerprint(icw_host($out['staging_url']));
     return $out;
 }
+
+/**
+ * Settings saved before fingerprints existed get them once.
+ *
+ * Not when the two hosts already match: that means a push has rewritten one into the other, and baking
+ * that in would leave the live site looking like staging for good. Those are left for the notice below
+ * to report, so the staging URL is typed in again.
+ */
+add_action('admin_init', function () {
+    $s = icw_settings();
+    if ($s['live_fp'] !== '' || $s['staging_fp'] !== '') {
+        return;
+    }
+    if ($s['live_url'] === '' && $s['staging_url'] === '') {
+        return;
+    }
+    $live  = icw_host($s['live_url']);
+    $stage = icw_host($s['staging_url']);
+    if ($stage !== '' && $stage === $live) {
+        return;
+    }
+    $s['live_fp']    = icw_fingerprint($live);
+    $s['staging_fp'] = icw_fingerprint($stage);
+    update_option(ICW_OPTION, $s);
+});
+
+/** Says so, loudly, when a database push has rewritten the saved staging URL. */
+add_action('admin_notices', function () {
+    if (!current_user_can('manage_options')) {
+        return;
+    }
+    $s     = icw_settings();
+    $live  = icw_host($s['live_url']);
+    $stage = icw_host($s['staging_url']);
+    if ($stage === '') {
+        return;
+    }
+    $rewritten = ($stage === $live)
+        || ($s['staging_fp'] !== '' && !hash_equals($s['staging_fp'], icw_fingerprint($stage)));
+    if (!$rewritten) {
+        return;
+    }
+    printf(
+        '<div class="notice notice-warning"><p>%s <a href="%s">%s</a></p></div>',
+        esc_html__('Intercardinal Websites: the saved staging URL looks like it was rewritten by a database push, so it no longer names the staging site. Search visibility is still being decided correctly, but type the staging URL in again to clear this.', 'intercardinal-websites'),
+        esc_url(icw_settings_url()),
+        esc_html__('Intercardinal Websites settings', 'intercardinal-websites')
+    );
+});
 
 function icw_render_settings_page() {
     if (!current_user_can('manage_options')) {
