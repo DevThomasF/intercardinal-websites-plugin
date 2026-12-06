@@ -1,0 +1,18 @@
+# Checks every PHP file parses. There's no PHP on the development machine, so this is the syntax check.
+name: Lint
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: php -l every file
+        run: find . -name '*.php' -print0 | xargs -0 -n1 php -l
+
+      - name: Versions agree
+        run: ./bin/check-version.sh
